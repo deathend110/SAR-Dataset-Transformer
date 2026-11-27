@@ -19,3 +19,17 @@
 搜索和确认默认使用8GiB会话缓存，可在脚本中修改`cfg.search_runtime.cache_gb`；该值不限制MATLAB总内存。现有合法完整检查点继续复用，中断最多重算当前候选的当前场景；缓存容量变化不使进度失效。恢复只核对实际计算参数，不检查完整签名、版本、路径或时间戳；旧格式缺少指标版本标记不影响完整结果复用。
 
 启动脚本调用统一工作流，不包含另一套处理逻辑。详细阶段用法与恢复说明见[工作流说明](docs/WORKFLOW_USAGE.md)。
+
+## 数据集打包
+
+在仓库根目录直接运行：
+
+```powershell
+python package_range_2dsft_dataset.py
+```
+
+脚本会自动读取 `dataset_range_2dsft/` 下的各个数据集，在同级目录 `dataset_range_2dsft_archives/` 中输出：
+
+- `<dataset>.tar.gz`：逐个打包每个数据集的 `<dataset>/LQ/` 与 `<dataset>/dataset_metadata.mat`（不含 `GT/`）。
+- `GT.tar.gz`：在外部单独保留一份共享的 `GT/` 压缩包。
+- 自动检测目标目录中已存在的有效 `.tar.gz` 文件（包含 `GT.tar.gz`）并跳过，支持断点续打与增量打包；常用选项包括 `--dry-run`、`--verify`、`--force`、`--compress-level`。

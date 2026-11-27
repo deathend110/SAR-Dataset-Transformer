@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""针对 package_range_2dsft_dataset.py 的合成数据集单元测试。"""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import package_range_2dsft_dataset as pkg  # noqa: E402
+
+
+def _create_synthetic_dataset(
+    root: Path, name: str, sequences: tuple[str, ...] = ("seq_001",)
+) -> Path:
+    """创建包含 LQ、GT 和 dataset_metadata.mat 的最小合成数据集。"""
+    ds_dir = root / name
+    for seq in sequences:
+        lq_seq = ds_dir / "LQ" / seq
+        gt_seq = ds_dir / "GT" / seq
+        lq_seq.mkdir(parents=True, exist_ok=True)
+        gt_seq.mkdir(parents=True, exist_ok=True)
+        for frame in ("000.png", "001.png"):
+            (lq_seq / frame).write_bytes(f"lq-{name}-{seq}-{frame}".encode("utf-8"))
+            (gt_seq / frame).write_bytes(f"gt-{seq}-{frame}".encode("utf-8"))
+    (ds_dir / "dataset_metadata.mat").write_bytes(b"MATLAB 5.0 synthetic metadata")
+    return ds_dir
+
+
+def _list_tar_members(archive_path: Path) -> list[str]:
+    with tarfile.open(archive_path, "r:gz") as tf:
+        return [m.name for m in tf.getmembers()]
+
+
+class TestPackageRange2dsftDataset(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp_dir.name)
+        self.dataset_root = self.base / "dataset_range_2dsft"
+        self.output_dir = self.base / "dataset_range_2dsft_archives"
+        self.dataset_root.mkdir()
+        _create_synthetic_dataset(self.dataset_root, "range_2d_sft_demo_a")
+        _create_synthetic_dataset(self.dataset_root, "range_2d_sft_demo_b")
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_initial_packaging_structure(self) -> None:
+        rc = pkg.main(
+            [
+                "--dataset-root",
+                str(self.dataset_root),
+                "--output-dir",
+                str(self.output_dir),
+                "--verify",
+            ]
+        )
+        self.assertEqual(rc, 0)
+
+        gt_tar = self.output_dir / "GT.tar.gz"
+        a_tar = self.output_dir / "range_2d_sft_demo_a.tar.gz"
+        b_tar = self.output_dir / "range_2d_sft_demo_b.tar.gz"
+        manifest_file = self.output_dir / "package_manifest.json"
+        for p in (gt_tar, a_tar, b_tar, manifest_file):
+            self.assertTrue(p.is_file(), f"缺少输出文件：{p}")
+
+        gt_members = _list_tar_members(gt_tar)
+        for member in gt_members:
+            self.assertNotIn("\\", member)
+            self.assertFalse(member.startswith("./"))
+            self.assertTrue(member == "GT" or member.startswith("GT/"))
+            self.assertNotIn("LQ", member)
+            self.assertNotIn("dataset_metadata.mat", member)
+        self.assertIn("GT/seq_001/000.png", gt_members)
+
+        for ds_name, tar_path in (
+            ("range_2d_sft_demo_a", a_tar),
+            ("range_2d_sft_demo_b", b_tar),
+        ):
+            members = _list_tar_members(tar_path)
+            for member in members:
+                self.assertNotIn("\\", member)
+                self.assertFalse(member.startswith("./"))
+                self.assertNotIn("/GT", member)
+                self.assertFalse(member == "GT" or member.startswith("GT/"))
+            self.assertIn(f"{ds_name}/LQ/seq_001/000.png", members)
+            self.assertIn(f"{ds_name}/dataset_metadata.mat", members)
+
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        self.assertIn("GT.tar.gz", manifest["archives"])
+        self.assertIn("range_2d_sft_demo_a.tar.gz", manifest["archives"])
+        self.assertIn("range_2d_sft_demo_b.tar.gz", manifest["archives"])
+
+    def test_auto_skip_existing_archives_and_gt(self) -> None:
+        args = [
+            "--dataset-root",
+            str(self.dataset_root),
+            "--output-dir",
+            str(self.output_dir),
+        ]
+        self.assertEqual(pkg.main(args), 0)
+
+        targets = [
+            self.output_dir / "GT.tar.gz",
+            self.output_dir / "range_2d_sft_demo_a.tar.gz",
+            self.output_dir / "range_2d_sft_demo_b.tar.gz",
+        ]
+        # 显式将 mtime 调回过去，避免高并发/粗粒度时间戳影响跳过判断。
+        past_ns = 1_700_000_000_000_000_000
+        for p in targets:
+            os.utime(p, ns=(past_ns, past_ns))
+        mtimes_before = {p.name: p.stat().st_mtime_ns for p in targets}
+
+        # 即使删掉 manifest，脚本也应依据真实 .tar.gz 文件自动跳过。
+        (self.output_dir / "package_manifest.json").unlink()
+        self.assertEqual(pkg.main(args), 0)
+
+        mtimes_after = {p.name: p.stat().st_mtime_ns for p in targets}
+        self.assertEqual(mtimes_before, mtimes_after)
+
+    def test_incremental_resume_and_stale_tmp_cleanup(self) -> None:
+        args = [
+            "--dataset-root",
+            str(self.dataset_root),
+            "--output-dir",
+            str(self.output_dir),
+        ]
+        self.assertEqual(pkg.main(args), 0)
+
+        gt_tar = self.output_dir / "GT.tar.gz"
+        a_tar = self.output_dir / "range_2d_sft_demo_a.tar.gz"
+        b_tar = self.output_dir / "range_2d_sft_demo_b.tar.gz"
+        stale_tmp = self.output_dir / "range_2d_sft_demo_b.tar.gz.tmp"
+
+        past_ns = 1_700_000_000_000_000_000
+        os.utime(gt_tar, ns=(past_ns, past_ns))
+        os.utime(a_tar, ns=(past_ns, past_ns))
+        gt_mtime = gt_tar.stat().st_mtime_ns
+        a_mtime = a_tar.stat().st_mtime_ns
+
+        b_tar.unlink()
+        stale_tmp.write_bytes(b"corrupted incomplete tmp")
+
+        self.assertEqual(pkg.main(args), 0)
+        self.assertEqual(gt_tar.stat().st_mtime_ns, gt_mtime)
+        self.assertEqual(a_tar.stat().st_mtime_ns, a_mtime)
+        self.assertFalse(stale_tmp.exists())
+        self.assertTrue(pkg.is_valid_existing_archive(b_tar))
+
+    def test_gt_mismatch_rejected(self) -> None:
+        extra_seq = self.dataset_root / "range_2d_sft_demo_b" / "GT" / "seq_999"
+        extra_seq.mkdir(parents=True)
+        (extra_seq / "000.png").write_bytes(b"extra")
+
+        rc = pkg.main(
+            [
+                "--dataset-root",
+                str(self.dataset_root),
+                "--output-dir",
+                str(self.output_dir),
+            ]
+        )
+        self.assertNotEqual(rc, 0)
+        self.assertFalse((self.output_dir / "GT.tar.gz").exists())
+
+    def test_dry_run_creates_nothing(self) -> None:
+        missing_out = self.base / "nonexistent_archives"
+        rc = pkg.main(
+            [
+                "--dataset-root",
+                str(self.dataset_root),
+                "--output-dir",
+                str(missing_out),
+                "--dry-run",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        self.assertFalse(missing_out.exists())
+
+    def test_tarfile_fallback_backend(self) -> None:
+        with mock.patch.object(
+            pkg, "detect_tar_backend", return_value=("tarfile", None)
+        ):
+            rc = pkg.main(
+                [
+                    "--dataset-root",
+                    str(self.dataset_root),
+                    "--output-dir",
+                    str(self.output_dir),
+                    "--verify",
+                ]
+            )
+        self.assertEqual(rc, 0)
+        members = _list_tar_members(self.output_dir / "range_2d_sft_demo_a.tar.gz")
+        self.assertIn("range_2d_sft_demo_a/LQ/seq_001/000.png", members)
+        self.assertIn("range_2d_sft_demo_a/dataset_metadata.mat", members)
+        self.assertFalse(any("GT" in m for m in members))
+
+
+if __name__ == "__main__":
+    unittest.main()
