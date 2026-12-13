@@ -48,6 +48,23 @@ cfg.stage = "all";
 
 固定模式场景等权，按平均SSIM、最差帧SSIM、平均PSNR、稳定参数键排序。L区SSIM和H/L边界指标为`NaN`（不适用），不参与排序；亮点、梯度、重叠诊断和联系图继续输出。统一入口自动读取该模式的锁定MAT，将最优参数交给统计和生产，无需手动复制阈值。
 
+### 灵活序列几何、目录隔离与几何级共享 GT
+
+可通过三个独立参数自由配置序列几何，其余字段由 `sarflow_resolve_sequence` 自动推导校验：
+
+```matlab
+cfg = range_2dsft_config();
+cfg.sequence.segment_length = 1024;   % 支持512 / 768 / 1024（或三段向量[H1,L,H2]）
+cfg.sequence.step = 64;               % 支持128 / 64 / 32（帧间固定像素步长）
+cfg.generate.stride_columns = [];     % 留空默认512-step；可手填任意step整数倍
+cfg.generate.reuse_stats_root = fullfile(cfg.results_root, "normalization"); % 可选：复用旧512统计
+```
+
+- 推导公式：`logic_length = 3 * segment_length`，`valid_margin = 344`，`block_width = logic_length + 688`，`n_frames = (logic_length - 512) / step + 1`（例如 `1024H-1024L-1024H` 在 `step=128/64/32` 下分别对应 `21/41/81` 帧）。
+- 目录隔离：旧协议（`512 / step=128 / stride=384`）完全保留原路径；任意新几何自动隔离到同级兄弟目录 `dataset_range_2dsft_<geometry_key>/` 与 `results_range_2dsft_<geometry_key>/`（如 `seg1024_step64_stride448`）。
+- 几何级共享 GT：新几何默认将唯一共享 GT 写入 `<dataset_root>/GT/` 及 `gt_metadata.mat`，同几何后续参数组直接跳过 GT 成像与写盘；`run_range_2dsft_evaluate` 与 `package_range_2dsft_dataset.py` 均同时兼容旧独立 `GT/` 与新共享 `GT/` 布局。
+- 轻量对比验证：`run_range_2dsft_compare_geometry(cfg, params, geoms, opts)` 支持同物理中心对齐对比多种几何的分段 PSNR/SSIM、左右边界独立跳变 dB 与旧分位数实测截断比例。
+
 ## 执行阶段
 
 ```matlab

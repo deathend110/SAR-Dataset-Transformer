@@ -101,7 +101,7 @@ def discover_datasets(
     dirs = [
         Path(entry.path)
         for entry in os.scandir(dataset_root)
-        if entry.is_dir() and not entry.name.startswith(".")
+        if entry.is_dir() and not entry.name.startswith(".") and entry.name != "GT"
     ]
     dirs.sort(key=lambda p: p.name)
     if not dirs:
@@ -458,6 +458,12 @@ def run_packaging(args: argparse.Namespace) -> int:
     backend = detect_tar_backend()
 
     dataset_dirs = discover_datasets(dataset_root, args.datasets)
+    shared_gt_dir = dataset_root / "GT"
+    use_shared_gt = (
+        (not args.skip_gt)
+        and (args.gt_source is None)
+        and _dir_has_entries(shared_gt_dir)
+    )
     gt_source_dir: Optional[Path] = None
     if not args.skip_gt:
         if args.gt_source:
@@ -466,12 +472,16 @@ def run_packaging(args: argparse.Namespace) -> int:
                 raise FileNotFoundError(
                     f"找不到指定的 GT 源数据集目录：{gt_source_dir}"
                 )
+        elif use_shared_gt:
+            gt_source_dir = dataset_root
         else:
             gt_source_dir = dataset_dirs[0]
 
     for ds_dir in dataset_dirs:
-        need_gt = (not args.skip_gt) and (
-            gt_source_dir is not None and ds_dir == gt_source_dir
+        need_gt = (
+            (not args.skip_gt)
+            and (not use_shared_gt)
+            and (gt_source_dir is not None and ds_dir == gt_source_dir)
         )
         validate_dataset_dir(ds_dir, require_gt=need_gt)
 
@@ -481,8 +491,8 @@ def run_packaging(args: argparse.Namespace) -> int:
         args.force or args.force_gt or not gt_already_exists
     )
 
-    # 仅在确实需要新建 GT.tar.gz 且存在多个数据集时，做一次轻量 GT 一致性预检。
-    if will_create_gt and len(dataset_dirs) > 1:
+    # 仅在旧布局（各数据集各自包含GT）且需要新建GT.tar.gz时做跨数据集GT目录一致性预检。
+    if will_create_gt and (not use_shared_gt) and len(dataset_dirs) > 1:
         for ds_dir in dataset_dirs:
             validate_dataset_dir(ds_dir, require_gt=True)
         verify_gt_consistency(dataset_dirs)
@@ -531,14 +541,12 @@ def run_packaging(args: argparse.Namespace) -> int:
                 )
             skipped_count += 1
         elif args.dry_run:
-            print(
-                f"[PLAN] 将打包 GT.tar.gz <- {gt_source_dir.name}/GT"
-            )
+            source_label = "GT (shared)" if use_shared_gt else f"{gt_source_dir.name}/GT"
+            print(f"[PLAN] 将打包 GT.tar.gz <- {source_label}")
             planned_count += 1
         else:
-            print(
-                f"[PACK] 正在打包 GT.tar.gz <- {gt_source_dir.name}/GT ..."
-            )
+            source_label = "GT (shared)" if use_shared_gt else f"{gt_source_dir.name}/GT"
+            print(f"[PACK] 正在打包 GT.tar.gz <- {source_label} ...")
             t0 = time.perf_counter()
             tmp_gt = output_dir / "GT.tar.gz.tmp"
             create_archive_atomic(
@@ -560,7 +568,7 @@ def run_packaging(args: argparse.Namespace) -> int:
             )
             manifest["archives"]["GT.tar.gz"] = {
                 "kind": "GT",
-                "source_dataset": gt_source_dir.name,
+                "source_dataset": "SHARED_GT" if use_shared_gt else gt_source_dir.name,
                 "items": ["GT"],
                 "size_bytes": size_bytes,
                 "elapsed_seconds": round(elapsed, 3),

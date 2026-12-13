@@ -2,6 +2,7 @@ function locked = sarflow_search_impl(cfg)
 %RUN_RANGE_2DSFT_SEARCH 完成所有粗细候选后才锁定每个倍率组的参数。
 if nargin==0,cfg=range_2dsft_config();end
 directory_guard=setup_range_2dsft_paths(cfg); %#ok<NASGU>
+cfg=sarflow_resolve_sequence(cfg);
 record=sarflow_prepare_run(cfg);p=sarflow_paths(cfg);
 session=SarflowSearchSession(cfg); % 跨粗细网格与倍率组共享，函数退出即释放。
 S60=load(cfg.parameter_file_60);fixed=sarflow_is_fixed(cfg);

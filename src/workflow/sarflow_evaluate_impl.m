@@ -1,6 +1,7 @@
 function results_table = sarflow_evaluate_impl(cfg, PARAMETER_KEY)
-%RUN_RANGE_2DSFT_EVALUATE 可调用的全量PNG指标入口。
+%RUN_RANGE_2DSFT_EVALUATE 可调用的全量PNG指标入口，兼容独立GT与几何级共享GT。
 directory_guard=setup_range_2dsft_paths(cfg); %#ok<NASGU>
+cfg = sarflow_resolve_sequence(cfg);
 paths = sarflow_paths(cfg);
 SCRIPT_PATH = fullfile(cfg.repo_root, "run_range_2dsft_evaluate");
 DATASET_PARENT = paths.dataset;
@@ -10,14 +11,15 @@ FORCE_RERUN = false;
 N_FRAMES = cfg.sequence.n_frames;
 %% ========================== 预检与数据集发现 =============================
 validate_metric_toolbox();
-[dataset_root, parameter_key] = resolve_dataset_root( ...
+[dataset_root, gt_root, parameter_key] = resolve_dataset_root( ...
     DATASET_PARENT, PARAMETER_KEY);
 fprintf('评估数据集：%s\n', dataset_root);
+fprintf('GT目录：%s\n', gt_root);
 fprintf('参数键：%s\n', parameter_key);
 
 dataset_signature = load_dataset_signature(dataset_root);
 [all_names, scene_keys, rstart_ids, cstart_ids] = ...
-    collect_sequences(dataset_root, N_FRAMES);
+    collect_sequences(dataset_root, gt_root, N_FRAMES);
 fprintf('共发现%d条配对完整的LQ/GT序列。\n', numel(all_names));
 
 RESULTS_ROOT = fullfile(paths.evaluation,parameter_key);
@@ -74,13 +76,13 @@ for chunk_start = 1:CHUNK_SIZE:numel(pending_global_indices)
     if use_parallel
         parfor seq_idx = 1:chunk_count
             [psnr_block(seq_idx, :), ssim_block(seq_idx, :)] = ...
-                evaluate_sequence(dataset_root, chunk_names(seq_idx), ...
+                evaluate_sequence(dataset_root, gt_root, chunk_names(seq_idx), ...
                 N_FRAMES);
         end
     else
         for seq_idx = 1:chunk_count
             [psnr_block(seq_idx, :), ssim_block(seq_idx, :)] = ...
-                evaluate_sequence(dataset_root, chunk_names(seq_idx), ...
+                evaluate_sequence(dataset_root, gt_root, chunk_names(seq_idx), ...
                 N_FRAMES);
         end
     end
@@ -143,7 +145,7 @@ evaluation_metadata = struct( ...
     "frame_size", [size(first_frame, 1), size(first_frame, 2)], ...
     "metric_psnr", "MATLAB psnr()，uint8动态范围[0,255]", ...
     "metric_ssim", "MATLAB ssim()，uint8动态范围[0,255]", ...
-    "averaging", "序列均值=9帧算术平均；曲线=各帧位置全体序列平均（PSNR为dB域平均）", ...
+    "averaging", string(sprintf('序列均值=%d帧算术平均；曲线=各帧位置全体序列平均（PSNR为dB域平均）', N_FRAMES)), ...
     "psnr_infinity_policy", "完全一致帧保留+Inf；含+Inf的帧均值为+Inf，标准差不定义", ...
     "matlab_version", string(version), ...
     "parallel_workers", workers_used, ...
@@ -185,9 +187,9 @@ if exist("psnr", "file") ~= 2 || exist("ssim", "file") ~= 2
 end
 end
 
-function [dataset_root, parameter_key] = resolve_dataset_root( ...
+function [dataset_root, gt_root, parameter_key] = resolve_dataset_root( ...
         parent_directory, requested_key)
-%RESOLVE_DATASET_ROOT 自动发现唯一参数键子目录并核验LQ/GT结构。
+%RESOLVE_DATASET_ROOT 自动发现参数键子目录并兼容独立GT与几何级共享GT。
 if ~isfolder(parent_directory)
     error('rangeSFTMetrics:DatasetParentMissing', ...
         '数据集父目录不存在：%s。', parent_directory);
@@ -195,7 +197,7 @@ end
 entries = dir(parent_directory);
 subdirectories = string({entries([entries.isdir]).name}).';
 subdirectories = subdirectories( ...
-    subdirectories ~= "." & subdirectories ~= "..");
+    subdirectories ~= "." & subdirectories ~= ".." & subdirectories ~= "GT");
 if strlength(requested_key) > 0
     parameter_key = string(requested_key);
 else
@@ -210,10 +212,19 @@ else
     parameter_key = subdirectories(1);
 end
 dataset_root = fullfile(parent_directory, parameter_key);
-if ~isfolder(fullfile(dataset_root, "LQ")) || ...
-        ~isfolder(fullfile(dataset_root, "GT"))
+if ~isfolder(fullfile(dataset_root, "LQ"))
     error('rangeSFTMetrics:DatasetStructure', ...
-        '数据集缺少LQ或GT目录：%s。', dataset_root);
+        '数据集缺少LQ目录：%s。', dataset_root);
+end
+local_gt = fullfile(dataset_root, "GT");
+shared_gt = fullfile(parent_directory, "GT");
+if isfolder(local_gt)
+    gt_root = local_gt;
+elseif isfolder(shared_gt)
+    gt_root = shared_gt;
+else
+    error('rangeSFTMetrics:DatasetStructure', ...
+        '数据集缺少独立或共享GT目录：%s。', dataset_root);
 end
 end
 
@@ -237,10 +248,9 @@ end
 end
 
 function [names, scene_keys, rstart_ids, cstart_ids] = ...
-        collect_sequences(dataset_root, n_frames)
-%COLLECT_SEQUENCES 枚举并校验LQ/GT序列配对与九帧完整性。
+        collect_sequences(dataset_root, gt_root, n_frames)
+%COLLECT_SEQUENCES 枚举并校验LQ/GT序列配对与多帧完整性。
 lq_root = fullfile(dataset_root, "LQ");
-gt_root = fullfile(dataset_root, "GT");
 lq_names = sorted_folder_names(lq_root);
 gt_names = sorted_folder_names(gt_root);
 
@@ -415,10 +425,10 @@ end
 end
 
 function [psnr_values, ssim_values] = evaluate_sequence( ...
-        dataset_root, sequence_name, n_frames)
+        dataset_root, gt_root, sequence_name, n_frames)
 %EVALUATE_SEQUENCE 逐帧读取LQ/GT并计算PSNR与SSIM（uint8按[0,255]）。
 lq_directory = fullfile(dataset_root, "LQ", sequence_name);
-gt_directory = fullfile(dataset_root, "GT", sequence_name);
+gt_directory = fullfile(gt_root, sequence_name);
 psnr_values = nan(1, n_frames);
 ssim_values = nan(1, n_frames);
 for frame_idx = 1:n_frames
@@ -474,7 +484,13 @@ xlabel('帧编号');
 ylabel(y_label, 'Interpreter', 'none');
 title(title_text, 'Interpreter', 'none');
 xlim([frame_axis(1) - 0.5, frame_axis(end) + 0.5]);
-xticks(frame_axis);
+if numel(frame_axis) > 25
+    tick_step = max(1, ceil(numel(frame_axis) / 16));
+    ticks = unique([frame_axis(1:tick_step:end), frame_axis(end)]);
+    xticks(ticks);
+else
+    xticks(frame_axis);
+end
 legend('±1 std', '均值', 'Location', 'best');
 if any(infinite_positions)
     if all(infinite_positions)

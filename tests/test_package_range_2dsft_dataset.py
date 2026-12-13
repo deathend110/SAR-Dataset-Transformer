@@ -204,6 +204,40 @@ class TestPackageRange2dsftDataset(unittest.TestCase):
         self.assertIn("range_2d_sft_demo_a/dataset_metadata.mat", members)
         self.assertFalse(any("GT" in m for m in members))
 
+    def test_shared_gt_geometry_layout(self) -> None:
+        shared_root = self.base / "dataset_range_2dsft_seg1024_step64_stride448"
+        shared_out = self.base / "archives_shared"
+        shared_gt = shared_root / "GT" / "seq_001"
+        shared_gt.mkdir(parents=True)
+        for frame in ("000.png", "001.png"):
+            (shared_gt / frame).write_bytes(f"shared-gt-{frame}".encode("utf-8"))
+        for ds_name in ("range_2d_sft_demo_a", "range_2d_sft_demo_b"):
+            lq_seq = shared_root / ds_name / "LQ" / "seq_001"
+            lq_seq.mkdir(parents=True)
+            for frame in ("000.png", "001.png"):
+                (lq_seq / frame).write_bytes(f"lq-{ds_name}-{frame}".encode("utf-8"))
+            (shared_root / ds_name / "dataset_metadata.mat").write_bytes(b"meta")
+
+        rc = pkg.main(
+            [
+                "--dataset-root",
+                str(shared_root),
+                "--output-dir",
+                str(shared_out),
+                "--verify",
+            ]
+        )
+        self.assertEqual(rc, 0)
+        gt_members = _list_tar_members(shared_out / "GT.tar.gz")
+        self.assertIn("GT/seq_001/000.png", gt_members)
+        a_members = _list_tar_members(shared_out / "range_2d_sft_demo_a.tar.gz")
+        self.assertIn("range_2d_sft_demo_a/LQ/seq_001/000.png", a_members)
+        self.assertIn("range_2d_sft_demo_a/dataset_metadata.mat", a_members)
+        manifest = json.loads(
+            (shared_out / "package_manifest.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["archives"]["GT.tar.gz"]["source_dataset"], "SHARED_GT")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,8 +23,10 @@ results_hlh_normalization_ablation/
 
 # 最终数据、辅助结果与本机输入
 /dataset_range_2dsft/
+/dataset_range_2dsft_*/
 /dataset_range_2dsft_archives/
 /results_range_2dsft/
+/results_range_2dsft_*/
 /inputs/parameters/*.mat
 *.tar.gz
 *.tar.gz.tmp

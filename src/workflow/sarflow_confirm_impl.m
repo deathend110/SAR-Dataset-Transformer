@@ -2,6 +2,7 @@ function summary = sarflow_confirm_impl(cfg)
 %RUN_RANGE_2DSFT_CONFIRM 独立轨迹仅报告，不修改锁定参数。
 if nargin==0,cfg=range_2dsft_config();end
 directory_guard=setup_range_2dsft_paths(cfg); %#ok<NASGU>
+cfg=sarflow_resolve_sequence(cfg);
 record=sarflow_prepare_run(cfg);locked=sarflow_read_lock(cfg,record);
 session=SarflowSearchSession(cfg);
 metrics=table();

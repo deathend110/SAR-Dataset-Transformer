@@ -6,6 +6,7 @@ if ~isscalar(string(cfg.stage))||~ismember(string(cfg.stage),allowed)
     error('sarflow:Stage','未知执行阶段。');
 end
 directory_guard=setup_range_2dsft_paths(cfg); %#ok<NASGU>
+cfg=sarflow_resolve_sequence(cfg);
 record=sarflow_prepare_run(cfg);p=sarflow_paths(cfg);
 output=struct("paths",p,"record",record);
 if cfg.stage=="preflight",return;end

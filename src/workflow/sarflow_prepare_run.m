@@ -1,5 +1,6 @@
 function record = sarflow_prepare_run(cfg)
 %PREPARE_RUN 首次建立来源清单；恢复只核对实际参数并复用原抽样。
+cfg=sarflow_resolve_sequence(cfg);
 fixed=sarflow_is_fixed(cfg);
 sarflow_search_cache_budget(cfg);
 if fixed
@@ -31,11 +32,9 @@ end
 if numel(unique(cfg.dataset_names))~=numel(cfg.dataset_names)||isempty(cfg.dataset_names)
     error('sarflow:Scenes','场景必须非空且唯一。');
 end
-% 固定成像协议与正式生产入口一致。
-defaults=range_2dsft_config();
-sarflow_check_parameters(cfg.sequence,defaults.sequence,"九帧几何");
+% 按实际段长与步长完成序列几何校验，不再硬编码锁定九帧128步长。
 if (~fixed&&cfg.energy_buffer~=64)|| ...
-        cfg.generate.stride_frames~=3||cfg.nyquist_margin<=0||cfg.nyquist_margin>=1|| ...
+        cfg.nyquist_margin<=0||cfg.nyquist_margin>=1|| ...
         cfg.low_percentile<0||cfg.high_percentile>100||cfg.low_percentile>=cfg.high_percentile|| ...
         cfg.stats.blocks_per_file<1||mod(cfg.stats.blocks_per_file,1)~=0||cfg.stats.memory_gb<=0
     error('sarflow:Protocol','序列、分位数、统计容量或Nyquist配置无效。');

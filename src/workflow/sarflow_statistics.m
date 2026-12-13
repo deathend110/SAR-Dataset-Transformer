@@ -57,14 +57,14 @@ protocol = struct( ...
     "blocks_per_file", blocks_per_file, ...
     "block_sampling", "round(linspace(1,max_start,blocks_per_file))", ...
     "energy_buffer", energy_buffer, ...
-    "joint_pool", "equal_pixels_H_aligned_and_L_all_9_frames", ...
+    "joint_pool", sprintf("equal_pixels_H_aligned_and_L_all_%d_frames", cfg.sequence.n_frames), ...
     "mixed_pixels_in_pool", false, ...
     "sequence", cfg.sequence, ...
     "imaging", imaging_parameters(S60));
 if sarflow_is_fixed(cfg)
     protocol=rmfield(protocol,'energy_buffer');
     protocol.sampling_mode="fixed_q";
-    protocol.joint_pool="single_branch_all_9_frames";
+    protocol.joint_pool=sprintf("single_branch_all_%d_frames", cfg.sequence.n_frames);
 end
 end
 
@@ -183,8 +183,8 @@ state = load_checkpoint(checkpoint_path, checkpoint_config, initial_state);
 verify_completed_chunks( ...
     state.completed_sequences, joint_directory, gt_directory, need_gt);
 
-frame_count = cfg.sequence.n_frames;       % 固定九帧
-pixels_per_image = protocol.roi_size ^ 2; % 单张600×600 ROI的像素数
+    frame_count = cfg.sequence.n_frames;       % 按序列几何推导的实际帧数
+    pixels_per_image = protocol.roi_size ^ 2; % 单张600×600 ROI的像素数
 fixed=sarflow_is_fixed(cfg);
 branch_count=2;modality="JointHL";
 if fixed,branch_count=1;modality="FixedQ";end
@@ -206,9 +206,12 @@ for sequence_idx = state.completed_sequences + 1:sequence_count
     joint_values = zeros(branch_count * pixels_per_image * frame_count, 1, 'single');
     if need_gt
         gt_values = zeros(pixels_per_image * frame_count, 1, 'single');
+        % 距离压缩逐列独立，整块只需执行一次，避免跨重叠帧重复计算。
+        RC_gt = Range_Compress(signal, S60.fc, S60.tnrn, S60.gama, ...
+            S60.R0, S60.C, S60.Fs, S60.Tp);
     end
     for frame_idx = 1:frame_count
-        % 九个1200列成像窗口沿2224列连续块每次移动128列。
+        % 各1200列成像窗口沿连续块按配置步长移动。
         columns = sarflow_frame_columns(cfg.sequence, frame_idx);
         h_image = focus_base_rc( ...
             RC_H(:, columns), S60, protocol.roi_size);
@@ -224,13 +227,14 @@ for sequence_idx = state.completed_sequences + 1:sequence_count
         joint_values(joint_start:joint_stop) = frame_pool;
 
         if need_gt
-            gt_image = generate_gt_image( ...
-                signal(:, columns), S60, protocol.roi_size);
+            gt_image = focus_base_rc( ...
+                RC_gt(:, columns), S60, protocol.roi_size);
             gt_start = (frame_idx - 1) * pixels_per_image + 1;
             gt_stop = frame_idx * pixels_per_image;
             gt_values(gt_start:gt_stop) = single(gt_image(:));
         end
     end
+    if need_gt, clear RC_gt; end
 
     % chunk编号与场景清单行一一对应，保证断点恢复顺序确定。
     chunk_name = sprintf('chunk_%06d.mat', sequence_idx);

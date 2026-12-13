@@ -1,7 +1,8 @@
 function sarflow_validate_roots(cfg)
 %SARFLOW_VALIDATE_ROOTS 数据、结果与代码目录不能互相嵌套；生成缓存要求同卷。
-d=string(java.io.File(char(cfg.dataset_root)).getCanonicalPath());
-r=string(java.io.File(char(cfg.results_root)).getCanonicalPath());
+p = sarflow_paths(cfg);
+d=string(java.io.File(char(p.dataset)).getCanonicalPath());
+r=string(java.io.File(char(p.root)).getCanonicalPath());
 c=string(java.io.File(char(fullfile(cfg.repo_root,"src"))).getCanonicalPath());
 paths=[d,r,c];
 for a=1:numel(paths)
