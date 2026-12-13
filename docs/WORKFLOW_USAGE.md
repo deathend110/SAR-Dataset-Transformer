@@ -50,7 +50,7 @@ cfg.stage = "all";
 
 ### 灵活序列几何、目录隔离与几何级共享 GT
 
-可通过三个独立参数自由配置序列几何，其余字段由 `sarflow_resolve_sequence` 自动推导校验：
+推荐直接在 MATLAB 编辑器打开根目录的 `start_range_2dsft_flexible.m`，修改顶部参数区后点击“运行”（支持 `"preflight"`、`"compare"`、`"generate"`、`"evaluate"`、`"generate_and_evaluate"` 与 `"full_workflow"`）。也可通过三个独立参数直接调用底层接口，其余字段由 `sarflow_resolve_sequence` 自动推导校验：
 
 ```matlab
 cfg = range_2dsft_config();

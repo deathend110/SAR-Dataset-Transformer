@@ -22,6 +22,7 @@
 
 ## 灵活序列几何与共享 GT
 
+- 在 MATLAB 编辑器中打开 `start_range_2dsft_flexible.m`，修改顶部段长、步长、倍率组与 `RUN_ACTION` 即可运行（默认 `preflight` 仅校验不成像，正式生产改为 `"generate_and_evaluate"`）。
 - 在 `cfg.sequence` 中可自由组合 H-L-H 单段长度 `segment_length`（如 `512 / 768 / 1024`）与帧间步长 `step`（如 `128 / 64 / 32`），程序自动推导 `logic_length`、`block_width` 与 `n_frames`，消除固定九帧硬编码。
 - 序列间固定像素步长 `cfg.generate.stride_columns` 默认按 `512 - step` 自动计算（可手动覆盖为任意 `step` 整数倍）。
 - 默认旧协议（`512 / step=128 / stride=384`）保持原 `dataset_range_2dsft/` 与 `results_range_2dsft/` 路径完全不变；其余新几何自动隔离至 `dataset_range_2dsft_<geometry_key>/` 与 `results_range_2dsft_<geometry_key>/`，并默认启用几何级共享 `GT/` 目录（`<dataset_root>/GT/`），同时支持通过 `cfg.generate.reuse_stats_root` 跨几何复用旧 512 场景分位数。
