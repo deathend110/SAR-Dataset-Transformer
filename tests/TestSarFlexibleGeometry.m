@@ -188,5 +188,47 @@ classdef TestSarFlexibleGeometry < matlab.unittest.TestCase
             contact_img = imread(fullfile(paths.diagnostics, "confirm", "demo_long", scene + "_contact.png"));
             t.verifyEqual(size(contact_img), [1024, 512 * 9]);
         end
+
+        function fixedQCrossGeometryReusesFixedSubdirWhenParentHasHLH(t)
+            % 父统计目录同时含H-L-H与fixed_q子目录时，fixed_q模式必须优先切入fixed_q。
+            base_cfg = range_2dsft_config();
+            scene = "SAR_Dataset_Bangkok_1";
+            source_file = fullfile(base_cfg.data_root, scene, "rstart 301.mat");
+            parent_stats = fullfile(base_cfg.results_root, "normalization");
+            t.assumeTrue(isfile(source_file) && isfile(fullfile(parent_stats, "bangkok.mat")) && ...
+                isfile(fullfile(parent_stats, "fixed_q", "bangkok.mat")), ...
+                "需要本地Bangkok回波及同时包含H-L-H和fixed_q的统计目录。");
+
+            folder = string(tempname); mkdir(folder);
+            cleanup = onCleanup(@() TestSarWorkflow.removeFixture(folder));
+            cfg = base_cfg;
+            cfg.sampling_mode = "fixed_q";
+            cfg.dataset_names = scene;
+            cfg.data_root = fullfile(folder, "raw");
+            cfg.dataset_root = fullfile(folder, "dataset");
+            cfg.results_root = fullfile(folder, "results");
+            cfg.sequence.segment_length = 512;
+            cfg.sequence.step = 32;
+            cfg.generate.reuse_stats_root = parent_stats;
+            [cfg, ginfo] = sarflow_resolve_sequence(cfg);
+            t.verifyEqual(ginfo.n_frames, 33);
+
+            vars = whos('-file', source_file);
+            loaded = load(source_file, vars(1).name);
+            raw = loaded.(vars(1).name)(:, 1001:(1001 + ginfo.block_width - 1));
+            clear loaded
+            mkdir(fullfile(cfg.data_root, scene));
+            save(fullfile(cfg.data_root, scene, "rstart 301.mat"), 'raw', '-v7.3');
+            clear raw
+
+            pq = struct("Method", "Range_2D_SFT", "Q", 2, ...
+                "STRdB", 0, "FrOverBr", 1.3, "FaOverBa", 0.4, "Phi0", 0);
+            out_dir = run_range_2dsft_generate(cfg, pq);
+            [~, key] = fileparts(out_dir);
+            res = run_range_2dsft_evaluate(cfg, string(key));
+            t.verifyEqual(height(res), 1);
+            t.verifyTrue(ismember("PSNR_Frame032", string(res.Properties.VariableNames)));
+            t.verifyTrue(isfinite(res.PSNR_Mean) && isfinite(res.SSIM_Mean));
+        end
     end
 end

@@ -172,7 +172,8 @@ if strlength(reuse_root) > 0
     if sarflow_is_fixed(cfg)
         first_key = sarflow_statistics("make_scene_key", scenes(1));
         fixed_sub = fullfile(stats_root, "fixed_q");
-        if ~isfile(fullfile(stats_root, first_key + ".mat")) && isfolder(fixed_sub)
+        % 父目录常同时存在H-L-H统计文件，fixed_q模式必须优先切入fixed_q子目录。
+        if isfile(fullfile(fixed_sub, first_key + ".mat"))
             stats_root = fixed_sub;
         end
     end

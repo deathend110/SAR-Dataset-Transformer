@@ -228,8 +228,9 @@ function stats_list = load_scene_stats_map(stats_root, scenes, params, S60, fixe
 root = string(stats_root);
 if fixed
     first_key = sarflow_statistics("make_scene_key", scenes(1));
-    if ~isfile(fullfile(root, first_key + ".mat")) && isfolder(fullfile(root, "fixed_q"))
-        root = fullfile(root, "fixed_q");
+    fixed_sub = fullfile(root, "fixed_q");
+    if isfile(fullfile(fixed_sub, first_key + ".mat"))
+        root = fixed_sub;
     end
 end
 empty = struct("Scene", "", "ParameterKey", "", "Input", struct(), "GT", struct());

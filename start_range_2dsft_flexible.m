@@ -90,7 +90,15 @@ fprintf('任务 %s 执行完成，用时 %.1f 分钟。\n', run_opts.action, toc
 %% ============================== 本地函数 =================================
 function [cfg, workflow_result] = dispatch_flexible_run(cfg, script_directory, run_opts)
 if run_opts.reuse_legacy_stats
-    cfg.generate.reuse_stats_root = run_opts.legacy_stats_root;
+    reuse_root = string(run_opts.legacy_stats_root);
+    if sarflow_is_fixed(cfg)
+        first_key = sarflow_statistics("make_scene_key", cfg.dataset_names(1));
+        fixed_sub = fullfile(reuse_root, "fixed_q");
+        if isfile(fullfile(fixed_sub, first_key + ".mat"))
+            reuse_root = fixed_sub;
+        end
+    end
+    cfg.generate.reuse_stats_root = reuse_root;
 else
     cfg.generate.reuse_stats_root = "";
 end
@@ -268,8 +276,9 @@ if strlength(stats_root) == 0
     stats_root = paths.stats;
 elseif sarflow_is_fixed(cfg)
     first_key = sarflow_statistics("make_scene_key", cfg.dataset_names(1));
-    if ~isfile(fullfile(stats_root, first_key + ".mat")) && isfolder(fullfile(stats_root, "fixed_q"))
-        stats_root = fullfile(stats_root, "fixed_q");
+    fixed_sub = fullfile(stats_root, "fixed_q");
+    if isfile(fullfile(fixed_sub, first_key + ".mat"))
+        stats_root = fixed_sub;
     end
 end
 if ~isfolder(stats_root)
