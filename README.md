@@ -41,3 +41,18 @@ python package_range_2dsft_dataset.py
 - `<dataset>.tar.gz`：逐个打包每个数据集的 `<dataset>/LQ/` 与 `<dataset>/dataset_metadata.mat`（不含 `GT/`）。
 - `GT.tar.gz`：在外部单独保留一份共享的 `GT/` 压缩包。
 - 自动检测目标目录中已存在的有效 `.tar.gz` 文件（包含 `GT.tar.gz`）并跳过，支持断点续打与增量打包；常用选项包括 `--dry-run`、`--verify`、`--force`、`--compress-level`。
+
+## 数据集批量下采样
+
+使用 `script/resize_dataset.py` 将指定数据集目录中的所有 PNG 帧批量重存为指定尺寸（如 `128×128`），保留原目录层级与 `.mat` 元数据，同时兼容几何级共享 `GT/` 与旧独立 `GT/` 布局：
+
+```powershell
+# 先执行干跑统计待处理序列与图片数（不写盘）
+python script/resize_dataset.py --input-dir "G:\MATLAB-G\SAR Dataset Transformer\dataset_range_2dsft_seg512_step32_stride480" --size 128 --dry-run
+
+# 正式运行（默认输出至同级 *_128x128 目录，支持断点续传与多进程并行）
+python script/resize_dataset.py --input-dir "G:\MATLAB-G\SAR Dataset Transformer\dataset_range_2dsft_seg512_step32_stride480" --size 128 --method bicubic
+```
+
+- 常用选项：`--size`（如 `128` 或 `128x128`）、`--method`（`bicubic`/`box`/`bilinear`/`lanczos`/`nearest`）、`--output-dir`、`--datasets`、`--skip-gt`、`--workers`、`--verify-size`、`--force`、`--dry-run`。
+- 也可直接修改脚本顶部默认配置常量后不带参数运行；输出目录可直接交给 `package_range_2dsft_dataset.py --dataset-root <output_dir>` 打包。
