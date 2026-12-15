@@ -110,7 +110,7 @@ class TestResizeDataset(unittest.TestCase):
         self.assertEqual(manifest["processed_sequences"], 6)
         self.assertEqual(manifest["processed_images"], 18)
 
-        # 验证缩放结果可直接由 package_range_2dsft_dataset.py 打包并通过校验
+        # 验证缩放结果可直接由 script/package_range_2dsft_dataset.py 打包并通过校验
         archives_dir = self.base / "archives_128"
         pkg_rc = pkg.main(
             ["--dataset-root", str(dst), "--output-dir", str(archives_dir), "--verify"]

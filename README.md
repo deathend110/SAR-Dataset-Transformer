@@ -30,17 +30,17 @@
 
 ## 数据集打包
 
-在仓库根目录直接运行：
+在仓库根目录直接运行（或直接修改 `script/package_range_2dsft_dataset.py` 顶部默认配置后无参运行）：
 
 ```powershell
-python package_range_2dsft_dataset.py
+python script/package_range_2dsft_dataset.py
 ```
 
-脚本会自动读取 `dataset_range_2dsft/` 下的各个数据集，在同级目录 `dataset_range_2dsft_archives/` 中输出：
+脚本默认读取 `dataset_range_2dsft/` 下的各个数据集，并在同级 `<dataset_root>_archives/`（默认 `dataset_range_2dsft_archives/`）中输出：
 
 - `<dataset>.tar.gz`：逐个打包每个数据集的 `<dataset>/LQ/` 与 `<dataset>/dataset_metadata.mat`（不含 `GT/`）。
-- `GT.tar.gz`：在外部单独保留一份共享的 `GT/` 压缩包。
-- 自动检测目标目录中已存在的有效 `.tar.gz` 文件（包含 `GT.tar.gz`）并跳过，支持断点续打与增量打包；常用选项包括 `--dry-run`、`--verify`、`--force`、`--compress-level`。
+- `GT.tar.gz`：在外部单独保留一份共享的 `GT/` 压缩包（同时兼容几何级共享 `GT/` 与旧独立 `GT/` 布局）。
+- 自动检测目标目录中已存在的有效 `.tar.gz` 文件（包含 `GT.tar.gz`）并跳过，支持断点续打与增量打包；常用选项包括 `--dataset-root`、`--output-dir`、`--dry-run`、`--verify`、`--force`、`--compress-level`（所有布尔选项均支持 `--no-*` 覆盖顶层默认值）。
 
 ## 数据集批量下采样
 
@@ -55,4 +55,4 @@ python script/resize_dataset.py --input-dir "G:\MATLAB-G\SAR Dataset Transformer
 ```
 
 - 常用选项：`--size`（如 `128` 或 `128x128`）、`--method`（`bicubic`/`box`/`bilinear`/`lanczos`/`nearest`）、`--output-dir`、`--datasets`、`--skip-gt`、`--workers`、`--verify-size`、`--force`、`--dry-run`。
-- 也可直接修改脚本顶部默认配置常量后不带参数运行；输出目录可直接交给 `package_range_2dsft_dataset.py --dataset-root <output_dir>` 打包。
+- 也可直接修改脚本顶部默认配置常量后不带参数运行；输出目录可直接交给 `script/package_range_2dsft_dataset.py --dataset-root <output_dir>` 打包。

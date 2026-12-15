@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""针对 package_range_2dsft_dataset.py 的合成数据集单元测试。"""
+"""针对 script/package_range_2dsft_dataset.py 的合成数据集单元测试。"""
 
 import json
 import os
@@ -12,8 +12,9 @@ import unittest
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+SCRIPT_DIR = REPO_ROOT / "script"
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 
 import package_range_2dsft_dataset as pkg  # noqa: E402
 
@@ -237,6 +238,29 @@ class TestPackageRange2dsftDataset(unittest.TestCase):
             (shared_out / "package_manifest.json").read_text(encoding="utf-8")
         )
         self.assertEqual(manifest["archives"]["GT.tar.gz"]["source_dataset"], "SHARED_GT")
+
+    def test_top_level_defaults_and_cli_override(self) -> None:
+        custom_root = self.base / "dataset_range_2dsft_custom"
+        custom_root.mkdir()
+        _create_synthetic_dataset(custom_root, "range_2d_sft_demo_a")
+        expected_auto_out = self.base / "dataset_range_2dsft_custom_archives"
+
+        # 验证不传命令行参数时直接生效顶层默认配置，且自动推导 <dataset_root>_archives。
+        with (
+            mock.patch.object(pkg, "DEFAULT_DATASET_ROOT", custom_root),
+            mock.patch.object(pkg, "DEFAULT_OUTPUT_DIR", None),
+            mock.patch.object(pkg, "DEFAULT_VERIFY", True),
+            mock.patch.object(pkg, "DEFAULT_DRY_RUN", True),
+        ):
+            rc_dry = pkg.main([])
+            self.assertEqual(rc_dry, 0)
+            self.assertFalse(expected_auto_out.exists())
+
+            # 命令行 --no-dry-run 应能覆盖顶层 DEFAULT_DRY_RUN=True
+            rc_real = pkg.main(["--no-dry-run"])
+            self.assertEqual(rc_real, 0)
+            self.assertTrue((expected_auto_out / "GT.tar.gz").is_file())
+            self.assertTrue((expected_auto_out / "range_2d_sft_demo_a.tar.gz").is_file())
 
 
 if __name__ == "__main__":

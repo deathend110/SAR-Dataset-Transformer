@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""在仓库根目录批量打包 dataset_range_2dsft 下的 LQ 数据集与独立 GT。
+"""批量打包 SAR 数据集根目录下的 LQ 数据集与独立 GT。
 
 默认从 <repo_root>/dataset_range_2dsft 读取全部数据集目录，
-并在同级目录 <repo_root>/dataset_range_2dsft_archives 下输出：
+并在同级目录 <dataset_root>_archives 下输出（默认即 dataset_range_2dsft_archives）：
   - <dataset_name>.tar.gz：包含 <dataset_name>/LQ/ 与 <dataset_name>/dataset_metadata.mat
-  - GT.tar.gz：外部独立保留一份 GT/
+  - GT.tar.gz：外部独立保留一份 GT/（兼容几何级共享 GT/ 与旧独立 GT/ 布局）
   - package_manifest.json：打包记录清单
 
-脚本支持断点自动跳过（基于目标 .tar.gz 是否存在且有效，而非仅依赖清单文件）
-以及临时文件原子提交，避免中断留下损坏压缩包。
+特性：
+  - 支持直接修改顶部默认配置常量后运行，也可通过命令行参数覆盖任意选项
+  - 支持断点自动跳过（基于目标 .tar.gz 是否存在且有效，而非仅依赖清单文件）
+  - 支持临时文件原子提交，避免中断留下损坏压缩包
 """
 
 from __future__ import annotations
@@ -26,6 +28,21 @@ import tarfile
 import time
 from typing import Iterable, Optional
 
+
+# ============================= 默认配置区 =============================
+# 直接运行脚本且未传命令行参数时，使用下方默认配置。
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DATASET_ROOT = REPO_ROOT / "dataset_range_2dsft"
+DEFAULT_OUTPUT_DIR: Optional[Path] = None  # None 表示自动输出到 <dataset_root>_archives
+DEFAULT_DATASETS: Optional[list[str]] = None  # None 表示打包 dataset-root 下全部数据集
+DEFAULT_GT_SOURCE: Optional[str] = None  # None 表示优先共享 GT/，否则取排序后首个数据集
+DEFAULT_COMPRESS_LEVEL = 1  # gzip 压缩等级 1..9，1 对已压缩 PNG 速度最快
+DEFAULT_FORCE = False
+DEFAULT_FORCE_GT = False
+DEFAULT_SKIP_GT = False
+DEFAULT_VERIFY = False
+DEFAULT_DRY_RUN = False
+# =====================================================================
 
 GZIP_MAGIC = b"\x1f\x8b"
 MANIFEST_FILENAME = "package_manifest.json"
@@ -385,68 +402,78 @@ def atomic_save_manifest(manifest_path: Path, data: dict) -> None:
     os.replace(tmp_manifest, manifest_path)
 
 
-def build_arg_parser(repo_root: Path) -> argparse.ArgumentParser:
+def build_arg_parser(repo_root: Optional[Path] = None) -> argparse.ArgumentParser:
+    default_dataset_root = (
+        DEFAULT_DATASET_ROOT
+        if repo_root is None
+        else repo_root / "dataset_range_2dsft"
+    )
     parser = argparse.ArgumentParser(
         description=(
-            "逐个打包 dataset_range_2dsft 下每个数据集的 LQ 与 dataset_metadata.mat，"
+            "逐个打包指定数据集目录下每个子集的 LQ 与 dataset_metadata.mat，"
             "并在外部独立打包保留一份 GT.tar.gz；自动跳过已打包归档。"
         )
     )
     parser.add_argument(
         "--dataset-root",
         type=Path,
-        default=repo_root / "dataset_range_2dsft",
-        help="输入数据集根目录（默认：<repo_root>/dataset_range_2dsft）。",
+        default=default_dataset_root,
+        help=f"输入数据集根目录（默认：{default_dataset_root}）。",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=repo_root / "dataset_range_2dsft_archives",
-        help="输出压缩包目录（默认：<repo_root>/dataset_range_2dsft_archives）。",
+        default=DEFAULT_OUTPUT_DIR,
+        help="输出压缩包目录（默认：<dataset_root>_archives）。",
     )
     parser.add_argument(
         "--datasets",
         nargs="+",
-        default=None,
+        default=DEFAULT_DATASETS,
         help="可选，仅打包指定名称的数据集目录（默认打包 dataset-root 下全部数据集）。",
     )
     parser.add_argument(
         "--gt-source",
         type=str,
-        default=None,
-        help="可选，指定用于打包 GT.tar.gz 的源数据集目录名（默认取排序后第一个数据集）。",
+        default=DEFAULT_GT_SOURCE,
+        help="可选，指定用于打包 GT.tar.gz 的源数据集目录名（默认优先共享 GT/ 或首个数据集）。",
     )
     parser.add_argument(
         "--compress-level",
         type=int,
         choices=range(1, 10),
-        default=1,
+        default=DEFAULT_COMPRESS_LEVEL,
         metavar="1..9",
-        help="gzip 压缩等级 1..9（默认 1，对已压缩 PNG 速度最快）。",
+        help=f"gzip 压缩等级 1..9（默认：{DEFAULT_COMPRESS_LEVEL}，对已压缩 PNG 速度最快）。",
     )
     parser.add_argument(
         "--force",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_FORCE,
         help="强制重新打包所有目标 LQ 压缩包和 GT.tar.gz。",
     )
     parser.add_argument(
         "--force-gt",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_FORCE_GT,
         help="仅强制重新打包 GT.tar.gz。",
     )
     parser.add_argument(
         "--skip-gt",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_SKIP_GT,
         help="跳过 GT.tar.gz 的检查与打包。",
     )
     parser.add_argument(
         "--verify",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_VERIFY,
         help="打包后（以及检查跳过项时）验证归档内成员路径是否符合协议。",
     )
     parser.add_argument(
         "--dry-run",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=DEFAULT_DRY_RUN,
         help="仅检测已打包状态并打印执行计划，不创建目录或写入任何文件。",
     )
     return parser
@@ -454,7 +481,10 @@ def build_arg_parser(repo_root: Path) -> argparse.ArgumentParser:
 
 def run_packaging(args: argparse.Namespace) -> int:
     dataset_root = args.dataset_root.resolve()
-    output_dir = args.output_dir.resolve()
+    if args.output_dir is None:
+        output_dir = dataset_root.with_name(f"{dataset_root.name}_archives")
+    else:
+        output_dir = args.output_dir.resolve()
     backend = detect_tar_backend()
 
     dataset_dirs = discover_datasets(dataset_root, args.datasets)
@@ -659,8 +689,7 @@ def run_packaging(args: argparse.Namespace) -> int:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    repo_root = Path(__file__).resolve().parent
-    parser = build_arg_parser(repo_root)
+    parser = build_arg_parser()
     args = parser.parse_args(argv)
     try:
         return run_packaging(args)

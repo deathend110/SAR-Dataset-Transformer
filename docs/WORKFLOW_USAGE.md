@@ -62,7 +62,7 @@ cfg.generate.reuse_stats_root = fullfile(cfg.results_root, "normalization"); % �
 
 - 推导公式：`logic_length = 3 * segment_length`，`valid_margin = 344`，`block_width = logic_length + 688`，`n_frames = (logic_length - 512) / step + 1`（例如 `1024H-1024L-1024H` 在 `step=128/64/32` 下分别对应 `21/41/81` 帧）。
 - 目录隔离：旧协议（`512 / step=128 / stride=384`）完全保留原路径；任意新几何自动隔离到同级兄弟目录 `dataset_range_2dsft_<geometry_key>/` 与 `results_range_2dsft_<geometry_key>/`（如 `seg1024_step64_stride448`）。
-- 几何级共享 GT：新几何默认将唯一共享 GT 写入 `<dataset_root>/GT/` 及 `gt_metadata.mat`，同几何后续参数组直接跳过 GT 成像与写盘；`run_range_2dsft_evaluate` 与 `package_range_2dsft_dataset.py` 均同时兼容旧独立 `GT/` 与新共享 `GT/` 布局。
+- 几何级共享 GT：新几何默认将唯一共享 GT 写入 `<dataset_root>/GT/` 及 `gt_metadata.mat`，同几何后续参数组直接跳过 GT 成像与写盘；`run_range_2dsft_evaluate` 与 `script/package_range_2dsft_dataset.py` 均同时兼容旧独立 `GT/` 与新共享 `GT/` 布局。
 - 轻量对比验证：`run_range_2dsft_compare_geometry(cfg, params, geoms, opts)` 支持同物理中心对齐对比多种几何的分段 PSNR/SSIM、左右边界独立跳变 dB 与旧分位数实测截断比例。
 
 ## 执行阶段
